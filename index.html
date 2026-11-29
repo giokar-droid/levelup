@@ -77,6 +77,8 @@ input.txt:focus,textarea.txt:focus{border-color:var(--acc)}
 textarea.txt{min-height:90px; resize:vertical}
 .check{display:flex; gap:10px; align-items:flex-start; margin-top:10px; line-height:1.3}
 .check input{width:22px; height:22px; flex:none; margin:0}
+.gi-two{display:grid; grid-template-columns:1fr 1fr; gap:8px} .gi-two label{display:block; min-width:0} .gi-two .txt{padding:10px 8px} .gi-two[hidden],.gi-two label[hidden]{display:none}
+.gi-sum{background:var(--bg2); border-radius:12px; padding:8px 12px; margin-top:6px}
 input[type=file]{font-size:16px; margin-top:8px; max-width:100%; color:var(--muted)}
 
 /* wizard */
@@ -278,14 +280,15 @@ ol{padding-left:1.3em; margin:.4em 0} ol li{margin:.25em 0; line-height:1.35}
 <div id="toasts" aria-live="polite"></div>
 <canvas id="fx" aria-hidden="true"></canvas>
 <!-- ?v= è la versione (const VERSION): la tiene allineata pubblica.py; sw.js serve questi tre file dalla cache solo all'indirizzo esatto -->
-<script src="studio-engine.js?v=4.0"></script>
-<script src="studio-data.js?v=4.0"></script>
-<script src="studio-ui.js?v=4.0"></script>
-<script src="percorso-data.js?v=4.0"></script>
-<script src="percorso-ui.js?v=4.0"></script>
+<script src="studio-engine.js?v=4.1"></script>
+<script src="studio-data.js?v=4.1"></script>
+<script src="studio-ui.js?v=4.1"></script>
+<script src="percorso-data.js?v=4.1"></script>
+<script src="percorso-ui.js?v=4.1"></script>
+<script src="giorni.js?v=4.1"></script>
 <script>
 'use strict';
-const VERSION = '4.0';
+const VERSION = '4.1';
 const KEY = 'levelup.v1';
 const P = new URLSearchParams(location.search);
 const DEV = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -1489,6 +1492,7 @@ function viewMe(c){
    <button class="btn ghost" data-act="remind">⏰ Promemoria</button>
    <button class="btn ghost" data-act="suggest">💡 Suggerisci o chiedi aiuto</button>
    <button class="btn ghost" data-act="savegame">💾 Salva partita / altro dispositivo</button>
+   ${gi() ? '<button class="btn ghost" data-act="giorni">📅 Giorni: esporta e importa (JSON)</button>' : ''}
    <button class="btn ghost" data-act="install">📲 Installa l'app</button>
    <button class="btn ghost" data-act="sound">${S.set.sound ? '🔊 Suoni attivi' : '🔇 Suoni spenti'}</button>
    <button class="btn ghost" data-act="rewizard">🔁 Rifai il patto</button>
@@ -1682,8 +1686,13 @@ function cleanState(o){
 }
 function loadState(text){
   const v = String(text || '').trim();
-  const o = cleanState(v.startsWith('LVLUP1:') ? JSON.parse(b64d(v.slice(7))) : JSON.parse(v));
+  swapState(cleanState(v.startsWith('LVLUP1:') ? JSON.parse(b64d(v.slice(7))) : JSON.parse(v)));
+}
+// mette in campo una partita già passata da cleanState: la prova su tutte le schermate e, se una sbaglia, torna a quella di prima.
+// keepUi: l'import dei giorni non tocca l'interfaccia (scheda, timer, avvisi già visti), il caricamento di una partita sì
+function swapState(o, keepUi){
   const prev = S, prevW = W;
+  if (keepUi) o.ui = prev.ui;
   S = o; norm(); W = null;
   try {
     const c = calc(); viewHome(c); viewMe(c); viewTrophies(c); viewShop(c); pactHTML(S.profile);
@@ -1725,6 +1734,134 @@ function loadOnlyModal(){
   <button class="btn ghost" data-act="close">Annulla</button></div>`, {onShow(m){
     $('#infile', m).onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (f) { $('#incode', m).value = (await f.text()).trim(); ACT.loadcode(); } };
   }});
+}
+/* ---------- Giorni (4.1): i dati di una o più giornate in JSON, per portarli in chat e ritorno (logica in giorni.js) ---------- */
+function gi(){ return typeof GIORNI !== 'undefined' && GIORNI && typeof GIORNI.applyDay === 'function' && typeof GIORNI.exportDays === 'function' ? GIORNI : null; }
+const DOW_IT = ['lun','mar','mer','gio','ven','sab','dom'];
+const gDay = d => `${DOW_IT[dow(d)]} ${fmtDate(d)}`;
+function gRange(a, b){ if (!isDay(a) || !isDay(b)) return []; if (a > b) [a, b] = [b, a]; const out = []; for (let d = a; d <= b && out.length < 800; d = addD(d, 1)) out.push(d); return out; }
+function gStamp(){ const n = new Date(); return `${dk(n)} ${pad(n.getHours())}:${pad(n.getMinutes())}`; }
+function gSel(m){
+  const G = gi(), T = realToday(), k = m.querySelector('input[name=gsel]:checked')?.value || 'oggi';
+  const a = $('#gd1', m).value, b = $('#gd2', m).value;
+  if (k === 'giorno') return isDay(a) ? [a] : [];
+  if (k === 'periodo') return gRange(a, b);
+  if (k === 'tutti') return G.days(S);
+  return [T];
+}
+function gText(m){ const sel = gSel(m); return {sel, text: sel.length ? gi().stringify(gi().exportDays(S, sel, {noDiary: $('#gnodiary', m).checked, app: VERSION, at: gStamp()})) : ''}; }
+function daysModal(){
+  const G = gi(); if (!G) return toast('Questa parte non si è caricata: chiudi e riapri l\'app.');
+  const T = realToday(), all = G.days(S);
+  showModal(`<div class="mc left"><h2>📅 Giorni in JSON</h2>
+  <p class="small muted">Il ponte con la chat: copi il JSON di una giornata e lo incolli in chat; quello che la chat ti ridà lo incolli qui sotto, in «Importa». Il JSON contiene tutto quello che l'app ha segnato in quei giorni.</p>
+  <h3>📤 Esporta</h3>
+  <label class="check small"><input type="radio" name="gsel" value="oggi" checked> Oggi, ${gDay(T)}</label>
+  <label class="check small"><input type="radio" name="gsel" value="giorno"> Un altro giorno</label>
+  <label class="check small"><input type="radio" name="gsel" value="periodo"> Più giorni (dal… al…)</label>
+  <label class="check small"><input type="radio" name="gsel" value="tutti"> Tutti i giorni con dati (${all.length})</label>
+  <div class="gi-two" id="gdates" hidden><label class="small muted" id="gl1"><span>Giorno</span><input class="txt" type="date" id="gd1" max="${addD(T, 400)}" value="${addD(T, -1)}"></label><label class="small muted" id="gl2"><span>Al</span><input class="txt" type="date" id="gd2" max="${addD(T, 400)}" value="${T}"></label></div>
+  <label class="check small"><input type="checkbox" id="gnodiary"> Togli il diario (umori, risposte, appunti di Studio e Percorso)</label>
+  <p class="small"><b>Attenzione:</b> senza la spunta il JSON contiene anche il diario. Chi lo ha può leggerlo.</p>
+  <p class="small dim" id="ginfo"></p>
+  <textarea class="txt" id="gcode" readonly aria-label="JSON dei giorni"></textarea>
+  <button class="btn" id="gcopy">📋 Copia il JSON</button>
+  <button class="btn ghost" id="gfile">⬇️ Scarica il file .json</button>
+  <h3>📥 Importa</h3>
+  <p class="small muted">Incolla il JSON (va bene anche con il testo della chat intorno) oppure scegli il file. Prima di toccare i dati l'app ti mostra cosa cambia; per ogni giorno che c'è già ti chiede cosa fare.</p>
+  <textarea class="txt" id="gin" placeholder="Incolla qui il JSON dei giorni…" aria-label="JSON da importare"></textarea>
+  <input type="file" id="gfilein" accept=".json,.txt,application/json,text/plain" aria-label="Importa da file">
+  <button class="btn gold" id="gimport">Controlla e importa</button>
+  <button class="btn ghost" data-act="close">Chiudi</button></div>`, {onShow(m){
+    let cur = {sel: [], text: ''};
+    const fill = () => {
+      const k = m.querySelector('input[name=gsel]:checked')?.value;
+      $('#gdates', m).hidden = !(k === 'giorno' || k === 'periodo'); $('#gl2', m).hidden = k !== 'periodo';
+      $('#gl1 span', m).textContent = k === 'periodo' ? 'Dal' : 'Giorno';
+      cur = gText(m); $('#gcode', m).value = cur.text;
+      const full = cur.sel.filter(d => G.hasDay(S, d)).length;
+      $('#ginfo', m).textContent = !cur.sel.length ? 'Scegli il giorno.'
+        : cur.sel.length === 1 ? `${gDay(cur.sel[0])}: ${full ? G.summary(G.dayOf(S, cur.sel[0])).join(', ') || 'dati' : 'ancora niente (il JSON esce vuoto, da riempire in chat)'}.`
+        : `${cur.sel.length} giorni, dal ${fmtDate(cur.sel[0])} al ${fmtDate(cur.sel[cur.sel.length - 1])} (${full} con dati).`;
+    };
+    m.querySelectorAll('input[name=gsel], #gd1, #gd2, #gnodiary').forEach(x => x.onchange = fill);
+    $('#gd1', m).oninput = $('#gd2', m).oninput = fill;
+    fill();
+    $('#gcopy', m).onclick = async () => { if (!cur.text) return toast('Scegli il giorno.'); if (!(await copyText(cur.text, 'JSON copiato ✓ Incollalo in chat'))) { $('#gcode', m).select(); toast('Seleziona e copia il JSON'); } };
+    $('#gfile', m).onclick = async () => {
+      if (!cur.text) return toast('Scegli il giorno.');
+      const s = cur.sel, name = `level-up-giorni-${s[0]}${s.length > 1 ? '-' + s[s.length - 1] : ''}.json`;
+      if (isIOS()) {
+        try { const f = new File([cur.text], name, {type:'application/json'}); if (navigator.canShare?.({files:[f]})) { await navigator.share({files:[f]}); return; } }
+        catch(e) { if (e.name === 'AbortError') return; }
+      }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([cur.text], {type:'application/json'})); a.download = name;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+    };
+    $('#gfilein', m).onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (f) { $('#gin', m).value = (await f.text()).trim(); toast(`File pronto: ${f.name}`); gImport($('#gin', m).value); } };
+    $('#gimport', m).onclick = () => gImport($('#gin', m).value);
+  }});
+}
+const G_ERR = {vuoto:'Incolla prima il JSON, oppure scegli il file.', json:'Non è un JSON valido: copialo tutto, dalla prima { all\'ultima }.',
+  partita:'Questa è una partita intera: si carica da 💾 Salva partita → Carica partita.', formato:'Non è un JSON dei giorni di Level Up (manca "formato": "levelup-giorni").',
+  giorni:'Nel JSON non c\'è nessun giorno (le chiavi di «giorni» sono date AAAA-MM-GG).', troppi:'Troppi giorni in un file solo (al massimo 800).'};
+// l'import: legge, chiede giorno per giorno per quelli che ci sono già, mostra il riepilogo e solo allora scrive
+function gImport(text){
+  const G = gi(); let file;
+  try { file = G.parse(text); } catch(e) { return toast(G_ERR[e.message] || 'JSON non valido.'); }
+  const ask = file.dates.filter(d => G.hasDay(S, d)), choice = {};
+  for (const d of file.dates) if (!ask.includes(d)) choice[d] = 'new';
+  let i = 0;
+  const next = () => {
+    if (i >= ask.length) return gConfirm(file, choice);
+    const d = ask[i], left = ask.length - i - 1;
+    const there = file.giorni[d], eq = G.same(G.dayOf(S, d, file.senza_diario), there);
+    const li = a => a.length ? a.map(esc).join(' · ') : 'niente';
+    showModal(`<div class="mc left"><h2>📅 ${gDay(d)} c'è già</h2>
+      <p class="small muted">Giorno ${i + 1} di ${ask.length} già presenti nell'app. Finché non confermi alla fine, non tocco niente.</p>
+      <div class="gi-sum small"><b>Nell'app:</b> ${li(G.summary(G.dayOf(S, d)))}</div>
+      <div class="gi-sum small"><b>Nel file:</b> ${li(G.summary(there))}</div>
+      ${eq ? '<p class="small"><b>Sono identici:</b> puoi saltarlo.</p>' : ''}
+      ${file.senza_diario ? '<p class="small dim">Il file è senza diario: il diario di questo giorno resta com\'è.</p>' : ''}
+      <button class="btn gold" data-g="replace">🔁 Sostituisci: il giorno diventa uguale al file</button>
+      <button class="btn" data-g="merge">➕ Unisci: aggiungo quello che manca (per i valori singoli vale il file)</button>
+      <button class="btn ghost" data-g="skip">⏭️ Salta: lascio il giorno com'è</button>
+      ${left ? `<label class="check small"><input type="checkbox" id="gsame"> Stessa scelta per gli altri ${left} giorni già presenti</label>` : ''}
+      <button class="btn ghost" data-g="stop">Annulla l'import</button></div>`, {sticky: true, onShow(m){
+        m.querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+          const g = b.dataset.g;
+          if (g === 'stop') { closeModal(); return toast('Import annullato: non ho toccato niente.'); }
+          if ($('#gsame', m)?.checked) { for (const x of ask.slice(i)) choice[x] = g; i = ask.length; } else { choice[d] = g; i++; }
+          next(); closeModal();
+        });
+      }});
+  };
+  next(); closeModal();
+}
+function gConfirm(file, choice){
+  const G = gi(), by = k => file.dates.filter(d => choice[d] === k), list = a => a.map(gDay).join(', ');
+  const nw = by('new'), rp = by('replace'), mg = by('merge'), sk = by('skip');
+  if (!nw.length && !rp.length && !mg.length) return toast('Tutti i giorni saltati: non ho toccato niente.');
+  // la partita nuova si prepara tutta prima: se un giorno non va, non cambia niente
+  let next = S; const notes = [];
+  try { for (const d of file.dates) { const k = choice[d]; if (k === 'skip') continue; const r = G.applyDay(next, file, d, k === 'merge' ? 'merge' : 'replace'); next = r.S; notes.push(...r.notes.map(n => `${fmtDate(d)}: ${n}`)); } }
+  catch(e) { try { console.error('Giorni.applyDay', e); } catch(_) {} return toast('Il JSON ha qualcosa che non torna: non ho toccato niente.'); }
+  showModal(`<div class="mc left"><h2>✅ Pronto da importare</h2>
+    ${nw.length ? `<p class="small"><b>Giorni nuovi (${nw.length}):</b> ${list(nw)}</p>` : ''}
+    ${rp.length ? `<p class="small"><b>Sostituiti (${rp.length}):</b> ${list(rp)}</p>` : ''}
+    ${mg.length ? `<p class="small"><b>Uniti (${mg.length}):</b> ${list(mg)}</p>` : ''}
+    ${sk.length ? `<p class="small"><b>Saltati (${sk.length}):</b> ${list(sk)}</p>` : ''}
+    ${notes.length ? `<div class="gi-sum small">${notes.map(esc).join('<br>')}</div>` : ''}
+    <p class="small dim">Fiamma, gemme, livelli e trofei si ricalcolano dai dati nuovi.</p>
+    <button class="btn gold" id="gok">Importa</button>
+    <button class="btn ghost" id="gno">Annulla</button></div>`, {sticky: true, onShow(m){
+      $('#gno', m).onclick = () => { closeModal(); toast('Import annullato: non ho toccato niente.'); };
+      $('#gok', m).onclick = () => {
+        try { swapState(cleanState(JSON.parse(JSON.stringify(next))), true); }
+        catch(e) { try { console.error('Giorni: import', e); } catch(_) {} closeModal(); return toast('Il JSON ha dati che l\'app non riesce a leggere: non ho toccato niente.'); }
+        closeModal(); toast(`Importati ${nw.length + rp.length + mg.length} giorni ✓`);
+      };
+    }});
 }
 function editQuestModal(){
   const h = P_().habit; let mini = h.mini, epic = h.epic;
@@ -1899,6 +2036,7 @@ const ACT = {
   reminddone: () => { S.ui.remindDone = 1; S.ui.remindAt = P_().remind; save(); closeModal(); toast('⏰ Promemoria attivo ✓'); },
   savegame: saveModal,
   saveimport: loadOnlyModal,
+  giorni: () => daysModal(),
   copyall: async () => { if (!(await copyText(saveCode(false), 'Partita copiata ✓'))) { closeModal(); saveModal(); } },
   copycode: async () => { const t = $('#code'); if (!(await copyText(t.value, 'Codice copiato ✓'))) { t.select(); toast('Seleziona e copia il codice'); } },
   savefile: async () => {
