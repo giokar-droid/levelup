@@ -286,6 +286,7 @@ ol{padding-left:1.3em; margin:.4em 0} ol li{margin:.25em 0; line-height:1.35}
 <script src="percorso-data.js?v=4.1"></script>
 <script src="percorso-ui.js?v=4.1"></script>
 <script src="giorni.js?v=4.1"></script>
+<script src="punteggio.js?v=4.1"></script>
 <script>
 'use strict';
 const VERSION = '4.1';
@@ -315,6 +316,7 @@ function stRewards(T){
 function pcUi(){ return typeof PERCORSO !== 'undefined' && PERCORSO && typeof PERCORSO.view === 'function' && PERCORSO.engine && typeof PERCORSO.engine.clean === 'function' && typeof PERCORSO_DATA !== 'undefined' && PERCORSO_DATA && Array.isArray(PERCORSO_DATA.DAYS) ? PERCORSO : null; }
 let pcHooked = 0;   // quante azioni «pc-…» sono entrate in ACT: a zero la scheda non compare
 function pcClean(pc){ const u = pcUi(); if (u) { try { const r = u.engine.clean(pc); if (stPlain(r)) return r; } catch(e) {} } return stPlain(pc) ? pc : undefined; }
+function puOk(){ return typeof PUNTEGGIO !== 'undefined' && PUNTEGGIO && typeof PUNTEGGIO.view === 'function'; }
 function pcOn(){ const u = pcUi(); if (!u || !pcHooked || typeof u.on !== 'function') return false; try { return !!u.on(); } catch(e) { return false; } }
 function pcHtml(name, c){ const u = pcUi(); if (!u || !pcHooked || typeof u[name] !== 'function') return ''; try { const h = u[name](c); return typeof h === 'string' ? h : ''; } catch(e) { try { console.error('Percorso.' + name, e); } catch(_) {} return ''; } }
 function pcRewards(T){
@@ -696,7 +698,7 @@ norm();
 // restituisce true se la partita è sul dispositivo; l'avviso esce al massimo una volta ogni 10 secondi (non tre toast uguali impilati)
 let saveWarn = 0;
 function save(){
-  try { localStorage.setItem(KEY, JSON.stringify(S)); saveWarn = 0; return true; }
+  try { localStorage.setItem(KEY, JSON.stringify(S)); saveWarn = 0; puOk() && PUNTEGGIO.cloudSave(); return true; }
   catch(e) { if (Date.now() - saveWarn > 10000) { saveWarn = Date.now(); toast('⚠️ Non riesco a salvare su questo dispositivo.'); } return false; }
 }
 async function keepData(){ try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch(e) {} }
@@ -1028,6 +1030,7 @@ function render(){
   const stu = stOn(), pcu = pcOn();
   if (stu) views.studio = viewStudio; else if (S.ui.tab === 'studio') S.ui.tab = 'home';
   if (pcu) views.percorso = viewPercorso; else if (S.ui.tab === 'percorso') S.ui.tab = 'home';
+  if (puOk()) views.punteggio = viewPunteggio; else if (S.ui.tab === 'punteggio') S.ui.tab = 'home';
   app.innerHTML = (views[S.ui.tab] || viewHome)(c);
   if (S.ui.tab === 'cards' && S.ui.seen < c.cards) { S.ui.seen = c.cards; save(); }
   renderTabs(c, stu, pcu);
@@ -1055,11 +1058,17 @@ function viewPercorso(c){
   try { const h = pcUi().view(c); if (typeof h === 'string' && h) return h; } catch(e) { try { console.error('Percorso.view', e); } catch(_) {} }
   return `${topbar(c)}<h2>🧭 Percorso</h2><div class="card"><b>⚠️ Qui qualcosa non va.</b><p class="small muted">Il percorso non riesce ad aprirsi. Il resto dell'app funziona e la partita è al sicuro: prova ad aggiornare.</p><button class="btn" data-act="reload">🔄 Aggiorna</button></div>`;
 }
+// la scheda Punteggio (azioni di Todoist): se la vista sbaglia, resta in piedi tutto il resto
+function viewPunteggio(c){
+  try { const h = PUNTEGGIO.view(c); if (typeof h === 'string' && h) return h; } catch(e) { try { console.error('Punteggio.view', e); } catch(_) {} }
+  return `${topbar(c)}<h2>📈 Punteggio</h2><div class="card"><b>⚠️ Qui qualcosa non va.</b><p class="small muted">Il punteggio non riesce ad aprirsi. Il resto dell'app funziona e la partita è al sicuro.</p><button class="btn" data-act="reload">🔄 Aggiorna</button></div>`;
+}
 function renderTabs(c, stu, pcu){
   const t = $('#tabs'); t.hidden = false;
   const items = [['home','🏠','Quest'],['cards','🃏','Carte'],['trophies','🏆','Trofei'],['shop','💎','Shop'],['me','👤','Io']];
   if (stu) items.splice(1, 0, ['studio','📚','Studio']);
   if (pcu) items.splice(1, 0, ['percorso','🧭','Percorso']);
+  if (puOk()) items.splice(1, 0, PUNTEGGIO.tab);
   t.firstElementChild.classList.toggle('six', items.length > 5);
   t.firstElementChild.innerHTML = items.map(([k,e,l]) => `<button class="${S.ui.tab===k?'on':''}" data-act="tab" data-v="${k}" aria-label="${l}"><span aria-hidden="true">${e}</span>${l}${k==='cards' && c.cards > S.ui.seen ? '<i class="dot"></i>' : ''}</button>`).join('');
 }
@@ -2442,6 +2451,7 @@ catch (err) {
   };
 }
 keepData(); checkVersion(); setInterval(checkVersion, 60 * 60e3);
+if (puOk()) { try { PUNTEGGIO.init(); PUNTEGGIO.cloudInit(); } catch(e) {} }
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
