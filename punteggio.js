@@ -15,14 +15,20 @@
   const SRV = 'Todoist', ME = '25088288', PROJ = '6j3JVpWqwfmQHWHw', SCAD = '6j3WC3hXJ4G4r4X9';
   const START = new Date(2026, 11, 21), G0 = 10, XP_PER = 3, WHY = 'Todoist';
   const PILLS = ['Vit E 1/2', 'Vit E 2/2', 'Vitamina D', 'Vitamina C', 'Multivitaminico', 'Omega 3 mattina (2)', 'Omega 3 sera (1)'];
-  const PILL = '💊 ', WATER = '💧 Acqua 0,5 L', CK = 'levelup.punteggio';
+  const PILL = '💊 ', WATER = '💧 Acqua 0,5 L', STEP = "🚶 5'000 passi", CK = 'levelup.punteggio';
+  // i pavimenti sono task ricorrenti in ✅ DA FARE: il bottone chiude quello vero (niente doppioni); uno per giorno
+  const FLOORS = [['P', '💪', 'Push-up', '6j3JW54Cxw9Jc23w'], ['C', '👟', "5'000 passi", '6j3JW56mwFQ5cW7P'], ['W', '🌳', 'Camminata', '6j9wqx8c6vFfgM6P'],
+    ['A', '🎙️', 'Amedeo', '6j3JW563Fpx8WCcP'], ['T', '📊', 'Trading', '6j3JW55Qvg66wfpP'], ['S', '🗂️', 'Scrivania', '6j9wqx7W6vp6vWPw']];
+  // azioni di ogni giorno con un tocco (una volta al giorno)
+  const QUICK = ['Doccia, barba e vestito'], QE = ['🚿'];
+  const nrm = t => String(t || '').toLowerCase().replace(/[^a-zà-ù0-9]+/g, ' ').trim();
   const pad = n => String(n).padStart(2, '0');
   const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const midnight = (off = 0) => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate() + off); };
   const dIdx = d => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - START) / 864e5);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
-  let mcp = null, state = 'wait', live = false, today = [], hist = [], gran = 'd', busy = new Set(), note = {f: '', p: '', w: ''};
+  let mcp = null, state = 'wait', live = false, today = [], hist = [], gran = 'd', busy = new Set(), note = {f: '', p: '', w: '', r: '', s: ''};
   try { const c = JSON.parse(localStorage.getItem(CK) || 'null'); if (c) { hist = c.hist || []; gran = c.gran || 'd'; if (c.d === dayKey(new Date())) today = c.today || []; else hist = hist.concat(c.today || []); } } catch (e) {}
   const keep = () => { try { localStorage.setItem(CK, JSON.stringify({d: dayKey(new Date()), today, hist, gran})); } catch (e) {} };
 
@@ -33,7 +39,7 @@
     for (const b of res?.content || []) if (b.type === 'text') { try { const o = JSON.parse(b.text); if (Array.isArray(o.events)) out.push(...o.events); } catch (e) {} }
     if (!out.length && Array.isArray(res?.payload?.events)) out.push(...res.payload.events);
     const seen = new Set();
-    return out.filter(counts).filter(e => { const c = String(e.extraData?.content || ''); if (!c.startsWith(PILL)) return true; const k = dayKey(new Date(e.eventDate)) + c; if (seen.has(k)) return false; seen.add(k); return true; })
+    return out.filter(counts).filter(e => { const c = String(e.extraData?.content || ''); if (!c.startsWith(PILL) && !QUICK.some(q => nrm(q) === nrm(c))) return true; const k = dayKey(new Date(e.eventDate)) + c; if (seen.has(k)) return false; seen.add(k); return true; })
       .map(e => ({objectId: e.objectId, eventDate: e.eventDate, extraData: {client: e.extraData?.client, content: String(e.extraData?.content || '').slice(0, 160)}}));
   }
   const q = (from, to) => ({objectType: 'task', eventType: 'completed', initiatorId: ME, dateFrom: from.toISOString(), dateTo: to.toISOString(), limit: 100});
@@ -54,6 +60,9 @@
     return st;
   }
   const taken = k => busy.has(k) || today.some(e => e.extraData?.content === PILL + k);
+  const floorDone = f => busy.has(f[0]) || today.some(e => e.objectId === f[3] || String(e.extraData?.content || '').startsWith(f[0] + ' — '));
+  const quickDone = q => busy.has(q) || today.some(e => nrm(e.extraData?.content) === nrm(q));
+  const steps = () => (floorDone(FLOORS[1]) ? 1 : 0) + today.filter(e => e.extraData?.content === STEP).length;
 
   /* ---------- XP nella partita ---------- */
   function syncXP() {
@@ -95,6 +104,10 @@
     await mcp.callTool(SRV, 'complete-tasks', {ids: [id]});
     today.push({objectId: id, eventDate: new Date().toISOString(), extraData: {client: 'Claude', content: w}, mine: true});
   }
+  async function closeFloor(f) {
+    await mcp.callTool(SRV, 'complete-tasks', {ids: [f[3]]});
+    today.push({objectId: f[3], eventDate: new Date().toISOString(), extraData: {client: 'Claude', content: f[0] + ' — ' + f[2]}, mine: true});
+  }
   async function init() {
     try { mcp = window.claude?.use ? await window.claude.use('mcp') : null; } catch (e) { mcp = null; }
     if (!mcp) { state = 'off'; if (S?.ui?.tab === 'punteggio' && !mOpen) render(); return; }
@@ -133,6 +146,8 @@
       <div class="small muted">${next === 1 ? "Da domani l'obiettivo si ricalcola" : `L'obiettivo si ricalcola tra ${next} giorni`} · ${XP_PER} XP per azione, fino a 60 al giorno</div>
       <p class="pu-msg">${esc(MSG(n, g))}</p></div></div>
     <div class="card"><form id="pu-f"><input class="txt" id="pu-what" placeholder="Fatto adesso: es. svuotato lo zaino" autocomplete="off" aria-label="Azione appena fatta"><button class="btn gold" type="submit">+1 fatta</button></form><p class="small muted">${esc(note.f || 'La scrivo in Todoist e la chiudo subito, così conta.')}</p></div>
+    <div class="card"><h3>🧱 Pavimenti e routine</h3><div class="pu-pills">${FLOORS.map((f, i) => `<button class="${floorDone(f) ? 'ok' : ''}" data-pu="floor" data-i="${i}" aria-pressed="${floorDone(f)}">${floorDone(f) ? '✓' : f[1]} ${f[0]} · ${esc(f[2])}</button>`).join('')}${QUICK.map((q, i) => `<button class="${quickDone(q) ? 'ok' : ''}" data-pu="quick" data-i="${i}" aria-pressed="${quickDone(q)}">${quickDone(q) ? '✓' : QE[i]} ${esc(q)}</button>`).join('')}</div><p class="small muted">${esc(note.r || 'Un tocco quando è fatto: chiude il pavimento in Todoist e vale un punto.')}</p></div>
+    <div class="card"><h3>👟 Passi · ${(steps() * 5000).toLocaleString('de-CH')}</h3><button class="btn" data-pu="steps">+ 5'000 passi</button><p class="small muted">${esc(note.s || "Un punto ogni 5'000 passi. I primi 5'000 chiudono il pavimento C.")}</p></div>
     <div class="card"><h3>💧 Acqua · ${String(nw / 2).replace('.', ',')} L</h3><button class="btn" data-pu="water">+ mezzo litro</button><p class="small muted">${esc(note.w || 'Un punto ogni mezzo litro.')}</p></div>
     <div class="card"><h3>💊 Integratori</h3><div class="pu-pills">${PILLS.map((k, i) => `<button class="${taken(k) ? 'ok' : ''}" data-pu="pill" data-i="${i}" aria-pressed="${taken(k)}">${taken(k) ? '✓ ' : ''}${esc(k)}</button>`).join('')}</div><p class="small muted">${esc(note.p || 'Un tocco quando lo prendi: conta come azione.')}</p></div>
     <div class="card"><div class="pu-ch"><h3>Andamento</h3><div class="pu-seg">${[['d', 'Giorno'], ['m', 'Mese'], ['q', 'Trimestre'], ['y', 'Anno']].map(([k, l]) => `<button class="${gran === k ? 'on' : ''}" data-pu="gran" data-g="${k}">${l}</button>`).join('')}</div></div>
@@ -176,6 +191,18 @@
       if (b.disabled) return; b.disabled = true; note.w = 'La segno…';
       try { await addDone(WATER, 'acqua'); note.w = 'Mezzo litro in più. +1'; } catch (x) { note.w = 'Non sono riuscito a segnarla in Todoist. Riprova.'; }
       refresh(); render(); return;
+    }
+    if (k === 'floor' || k === 'quick') {
+      const f = k === 'floor' ? FLOORS[+b.dataset.i] : null, q = k === 'quick' ? QUICK[+b.dataset.i] : null, key = f ? f[0] : q;
+      if (f ? floorDone(f) : quickDone(q)) { note.r = 'Già segnato oggi.'; render(); return; }
+      busy.add(key); note.r = 'Lo segno…'; render();
+      try { if (f) await closeFloor(f); else await addDone(q, 'deliberata'); note.r = `${f ? f[0] + ' · ' + f[2] : q}: fatto. +1`; } catch (x) { note.r = 'Non sono riuscito a segnarlo in Todoist. Riprova.'; }
+      busy.delete(key); refresh(); render(); return;
+    }
+    if (k === 'steps') {
+      if (b.disabled || busy.has('steps')) return; busy.add('steps'); b.disabled = true; note.s = 'Li segno…';
+      try { if (!floorDone(FLOORS[1])) await closeFloor(FLOORS[1]); else await addDone(STEP, 'passi'); note.s = `${(steps() * 5000).toLocaleString('de-CH')} passi. +1`; } catch (x) { note.s = 'Non sono riuscito a segnarli in Todoist. Riprova.'; }
+      busy.delete('steps'); refresh(); render(); return;
     }
     if (k === 'pill') {
       const p = PILLS[+b.dataset.i]; if (taken(p)) { note.p = `${p}: già segnata oggi.`; render(); return; }
