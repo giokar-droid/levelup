@@ -15,20 +15,30 @@
   const SRV = 'Todoist', ME = '25088288', PROJ = '6j3JVpWqwfmQHWHw', SCAD = '6j3WC3hXJ4G4r4X9';
   const START = new Date(2026, 11, 21), G0 = 10, XP_PER = 3, WHY = 'Todoist';
   const PILLS = ['Vit E 1/2', 'Vit E 2/2', 'Vitamina D', 'Vitamina C', 'Multivitaminico', 'Omega 3 mattina (2)', 'Omega 3 sera (1)'];
-  const PILL = '💊 ', WATER = '💧 Acqua 0,5 L', STEP = "🚶 5'000 passi", CK = 'levelup.punteggio';
+  const PILL = '💊 ', WATER = '💧 Acqua 0,5 L', STEP = "🚶 2'000 passi", STEP_OLD = "🚶 5'000 passi", LAP = '🔁 Circuito: 1 giro', CK = 'levelup.punteggio';
   // i pavimenti sono task ricorrenti in ✅ DA FARE: il bottone chiude quello vero (niente doppioni); uno per giorno
   const FLOORS = [['P', '💪', 'Push-up', '6j3JW54Cxw9Jc23w'], ['C', '👟', "5'000 passi", '6j3JW56mwFQ5cW7P'], ['W', '🌳', 'Camminata', '6j9wqx8c6vFfgM6P'],
     ['A', '🎙️', 'Amedeo', '6j3JW563Fpx8WCcP'], ['T', '📊', 'Trading', '6j3JW55Qvg66wfpP'], ['S', '🗂️', 'Scrivania', '6j9wqx7W6vp6vWPw']];
   // azioni di ogni giorno con un tocco (una volta al giorno)
-  const QUICK = ['Doccia, barba e vestito'], QE = ['🚿'];
+  // [emoji, testo del task, chiave]: vale fatto anche un task scritto a mano che comincia con la chiave
+  const QUICK = [['🚿', 'Doccia, barba e vestito', 'doccia'], ['⚖️', 'Pesata del mattino', 'pesata'], ['🧘', 'Zen12', 'zen12'], ['📔', 'Diario', 'diario'],
+    ['🎒', 'Zaino preparato', 'zaino'], ['🏠', 'A casa alle 19', 'a casa alle 19'], ['📝', 'Debriefing della giornata', 'debriefing della giornata']];
+  // chiamate a clienti: 1 punto se non risponde, 2 se risponde, 3 se fissa l'appuntamento (in tutto, non sommati)
+  const CALLS = [['non risponde', 1], ['risponde', 2], ['appuntamento fissato', 3]];
   const nrm = t => String(t || '').toLowerCase().replace(/[^a-zà-ù0-9]+/g, ' ').trim();
+  const quickOf = c => { const n = nrm(c); return QUICK.find(x => n.startsWith(x[2])); };
+  // punti di un'azione: «(+N)» in fondo al task = N punti, altrimenti 1. Passi e pavimento C si contano a parte (stepPts)
+  const isC = e => e.objectId === '6j3JW56mwFQ5cW7P' || String(e.extraData?.content || '').startsWith('C — ');
+  const stepsOf = l => l.reduce((s, e) => s + (e.extraData?.content === STEP ? 2000 : e.extraData?.content === STEP_OLD ? 5000 : 0), 0);
+  const ptsOf = e => { const c = String(e.extraData?.content || ''); if (c === STEP || c === STEP_OLD || isC(e)) return 0; const m = c.match(/\(\+(\d{1,2})\)\s*$/); return m ? +m[1] : 1; };
+  const dayPts = l => l.reduce((s, e) => s + ptsOf(e), 0) + Math.floor(Math.max(stepsOf(l), l.some(isC) ? 5000 : 0) / 2000);
   const pad = n => String(n).padStart(2, '0');
   const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const midnight = (off = 0) => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate() + off); };
   const dIdx = d => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - START) / 864e5);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
-  let mcp = null, state = 'wait', live = false, today = [], hist = [], gran = 'd', busy = new Set(), note = {f: '', p: '', w: '', r: '', s: ''};
+  let mcp = null, state = 'wait', live = false, today = [], hist = [], gran = 'd', busy = new Set(), note = {f: '', p: '', w: '', r: '', s: '', c: ''};
   try { const c = JSON.parse(localStorage.getItem(CK) || 'null'); if (c) { hist = c.hist || []; gran = c.gran || 'd'; if (c.d === dayKey(new Date())) today = c.today || []; else hist = hist.concat(c.today || []); } } catch (e) {}
   const keep = () => { try { localStorage.setItem(CK, JSON.stringify({d: dayKey(new Date()), today, hist, gran})); } catch (e) {} };
 
@@ -39,14 +49,15 @@
     for (const b of res?.content || []) if (b.type === 'text') { try { const o = JSON.parse(b.text); if (Array.isArray(o.events)) out.push(...o.events); } catch (e) {} }
     if (!out.length && Array.isArray(res?.payload?.events)) out.push(...res.payload.events);
     const seen = new Set();
-    return out.filter(counts).filter(e => { const c = String(e.extraData?.content || ''); if (!c.startsWith(PILL) && !QUICK.some(q => nrm(q) === nrm(c))) return true; const k = dayKey(new Date(e.eventDate)) + c; if (seen.has(k)) return false; seen.add(k); return true; })
+    return out.filter(counts).filter(e => { const c = String(e.extraData?.content || ''); const qk = quickOf(c); if (!c.startsWith(PILL) && !qk) return true; const k = dayKey(new Date(e.eventDate)) + (qk ? qk[2] : c); if (seen.has(k)) return false; seen.add(k); return true; })
       .map(e => ({objectId: e.objectId, eventDate: e.eventDate, extraData: {client: e.extraData?.client, content: String(e.extraData?.content || '').slice(0, 160)}}));
   }
   const q = (from, to) => ({objectType: 'task', eventType: 'completed', initiatorId: ME, dateFrom: from.toISOString(), dateTo: to.toISOString(), limit: 100});
   function cnt() {
-    const c = {}, T = dayKey(new Date());
-    for (const e of hist) { const k = dayKey(new Date(e.eventDate)); if (k !== T) c[k] = (c[k] || 0) + 1; }
-    c[T] = today.length; return c;
+    const c = {}, by = {}, T = dayKey(new Date());
+    for (const e of hist) { const k = dayKey(new Date(e.eventDate)); if (k !== T) (by[k] = by[k] || []).push(e); }
+    for (const k in by) c[k] = dayPts(by[k]);
+    c[T] = dayPts(today); return c;
   }
   function goalOf(d, c) {
     const w = Math.floor(dIdx(d) / 7); if (w < 0) return null;
@@ -61,8 +72,8 @@
   }
   const taken = k => busy.has(k) || today.some(e => e.extraData?.content === PILL + k);
   const floorDone = f => busy.has(f[0]) || today.some(e => e.objectId === f[3] || String(e.extraData?.content || '').startsWith(f[0] + ' — '));
-  const quickDone = q => busy.has(q) || today.some(e => nrm(e.extraData?.content) === nrm(q));
-  const steps = () => (floorDone(FLOORS[1]) ? 1 : 0) + today.filter(e => e.extraData?.content === STEP).length;
+  const quickDone = q => busy.has(q[2]) || today.some(e => quickOf(e.extraData?.content) === q);
+  const steps = () => stepsOf(today), laps = () => today.filter(e => e.extraData?.content === LAP).length;
 
   /* ---------- XP nella partita ---------- */
   function syncXP() {
@@ -126,13 +137,13 @@
     : n < g ? `Ne mancano ${g - n} all'obiettivo. Una alla volta.`
     : n < g * 1.5 ? 'Obiettivo preso. Il resto è bonus.' : 'Giornata da leggenda. Ricordatelo domani mattina.';
   function view(c0) {
-    const c = cnt(), n = today.length, D = new Date(), g = goalOf(D, c) || G0, st = streakOf(c), di = dIdx(D), next = 7 - (((di % 7) + 7) % 7);
+    const c = cnt(), n = c[dayKey(new Date())], D = new Date(), g = goalOf(D, c) || G0, st = streakOf(c), di = dIdx(D), next = 7 - (((di % 7) + 7) % 7);
     const yv = c[dayKey(midnight(-1))] || 0;
     const off = state === 'off' ? `<div class="banner small"><b>Todoist si collega solo nella pagina di Level Up su claude.ai.</b> Qui vedi l'ultimo punteggio salvato su questo dispositivo.</div>` : state === 'err' ? `<div class="banner small"><b>Non riesco a leggere Todoist.</b> Riprovo tra un minuto.</div>` : '';
-    const dots = today.map(e => `<i class="${e.extraData?.content?.startsWith(PILL) || e.extraData?.content === WATER ? 'b' : 'on'}"></i>`);
+    const dots = [...Array(n)].map(() => '<i class="on"></i>');
     for (let i = n; i < g; i++) dots.push('<i></i>');
     const nw = today.filter(e => e.extraData?.content === WATER).length;
-    const list = [...today].sort((a, b) => b.eventDate.localeCompare(a.eventDate)).map(e => { const d = new Date(e.eventDate); return `<li><time>${pad(d.getHours())}:${pad(d.getMinutes())}</time><span>${esc(String(e.extraData?.content || 'azione').split(' · ').slice(-1)[0].slice(0, 140))}</span></li>`; }).join('') || '<li><time></time><span class="muted">Ancora niente: la prima è la più dura.</span></li>';
+    const list = [...today].sort((a, b) => b.eventDate.localeCompare(a.eventDate)).map(e => { const d = new Date(e.eventDate); return `<li><time>${pad(d.getHours())}:${pad(d.getMinutes())}</time><span>${esc(String(e.extraData?.content || 'azione').split(' · ').slice(-1)[0].slice(0, 140))}${ptsOf(e) > 1 ? ` <b>+${ptsOf(e)}</b>` : ''}</span></li>`; }).join('') || '<li><time></time><span class="muted">Ancora niente: la prima è la più dura.</span></li>';
     const GG = ['do', 'lu', 'ma', 'me', 'gi', 've', 'sa'], days = [...Array(30)].map((_, i) => midnight(-i)), mx = Math.max(g, ...days.map(d => c[dayKey(d)] || 0));
     const rows = days.map((d, i) => { const v = c[dayKey(d)] || 0, gg = goalOf(d, c), ok = gg != null && v >= gg; return `<div class="${i === 0 ? 'td' : ''}"><span>${GG[d.getDay()]} ${d.getDate()}</span><b style="width:${Math.max(2, v / mx * 100)}%"></b><span>${v}${gg != null ? ` / ${gg} ${ok ? '✓' : i === 0 ? '…' : '✗'}` : ''}</span></div>`; }).join('');
     const past = days.slice(1).map(d => c[dayKey(d)] || 0).filter(v => v > 0);
@@ -140,21 +151,22 @@
     requestAnimationFrame(draw);
     return `${topbar(c0)}<h2>📈 Punteggio</h2>${off}
     <div class="card pu-hero"><div class="pu-big">${live || n ? n : '…'}</div><div class="grow">
-      <div class="small muted">azioni deliberate oggi · ieri ${yv}</div>
+      <div class="small muted">punti oggi · ieri ${yv}</div>
       <div class="pu-dots">${dots.join('')}</div>
       <div class="pu-goal">🎯 Obiettivo <b>${g}</b> · 🔥 Streak <b>${st}</b></div>
       <div class="small muted">${next === 1 ? "Da domani l'obiettivo si ricalcola" : `L'obiettivo si ricalcola tra ${next} giorni`} · ${XP_PER} XP per azione, fino a 60 al giorno</div>
       <p class="pu-msg">${esc(MSG(n, g))}</p></div></div>
     <div class="card"><form id="pu-f"><input class="txt" id="pu-what" placeholder="Fatto adesso: es. svuotato lo zaino" autocomplete="off" aria-label="Azione appena fatta"><button class="btn gold" type="submit">+1 fatta</button></form><p class="small muted">${esc(note.f || 'La scrivo in Todoist e la chiudo subito, così conta.')}</p></div>
-    <div class="card"><h3>🧱 Pavimenti e routine</h3><div class="pu-pills">${FLOORS.map((f, i) => `<button class="${floorDone(f) ? 'ok' : ''}" data-pu="floor" data-i="${i}" aria-pressed="${floorDone(f)}">${floorDone(f) ? '✓' : f[1]} ${f[0]} · ${esc(f[2])}</button>`).join('')}${QUICK.map((q, i) => `<button class="${quickDone(q) ? 'ok' : ''}" data-pu="quick" data-i="${i}" aria-pressed="${quickDone(q)}">${quickDone(q) ? '✓' : QE[i]} ${esc(q)}</button>`).join('')}</div><p class="small muted">${esc(note.r || 'Un tocco quando è fatto: chiude il pavimento in Todoist e vale un punto.')}</p></div>
-    <div class="card"><h3>👟 Passi · ${(steps() * 5000).toLocaleString('de-CH')}</h3><button class="btn" data-pu="steps">+ 5'000 passi</button><p class="small muted">${esc(note.s || "Un punto ogni 5'000 passi. I primi 5'000 chiudono il pavimento C.")}</p></div>
+    <div class="card"><h3>🧱 Pavimenti e routine</h3><div class="pu-pills">${FLOORS.map((f, i) => `<button class="${floorDone(f) ? 'ok' : ''}" data-pu="floor" data-i="${i}" aria-pressed="${floorDone(f)}">${floorDone(f) ? '✓' : f[1]} ${f[0]} · ${esc(f[2])}</button>`).join('')}${QUICK.map((q, i) => `<button class="${quickDone(q) ? 'ok' : ''}" data-pu="quick" data-i="${i}" aria-pressed="${quickDone(q)}">${quickDone(q) ? '✓' : q[0]} ${esc(q[1])}</button>`).join('')}<button data-pu="lap">🔁 Circuito: 1 giro${laps() ? ` · ${laps()}` : ''}</button></div><p class="small muted">${esc(note.r || 'Un tocco quando è fatto: chiude il pavimento in Todoist e vale un punto.')}</p></div>
+    <div class="card"><h3>👟 Passi · ${steps().toLocaleString('de-CH')}</h3><button class="btn" data-pu="steps">+ 2'000 passi</button><p class="small muted">${esc(note.s || "Un punto ogni 2'000 passi. A 5'000 si chiude da solo il pavimento C (senza punti in più).")}</p></div>
+    <div class="card"><h3>📞 Chiamata a un cliente</h3><div class="pu-pills">${CALLS.map(([l, p], i) => `<button data-pu="call" data-i="${i}">${esc(l[0].toUpperCase() + l.slice(1))} +${p}</button>`).join('')}</div><p class="small muted">${esc(note.c || 'Scrivi il nome nel campo «Fatto adesso» qui sopra, poi tocca l\'esito. Ogni chiamata conta una volta sola.')}</p></div>
     <div class="card"><h3>💧 Acqua · ${String(nw / 2).replace('.', ',')} L</h3><button class="btn" data-pu="water">+ mezzo litro</button><p class="small muted">${esc(note.w || 'Un punto ogni mezzo litro.')}</p></div>
     <div class="card"><h3>💊 Integratori</h3><div class="pu-pills">${PILLS.map((k, i) => `<button class="${taken(k) ? 'ok' : ''}" data-pu="pill" data-i="${i}" aria-pressed="${taken(k)}">${taken(k) ? '✓ ' : ''}${esc(k)}</button>`).join('')}</div><p class="small muted">${esc(note.p || 'Un tocco quando lo prendi: conta come azione.')}</p></div>
     <div class="card"><div class="pu-ch"><h3>Andamento</h3><div class="pu-seg">${[['d', 'Giorno'], ['m', 'Mese'], ['q', 'Trimestre'], ['y', 'Anno']].map(([k, l]) => `<button class="${gran === k ? 'on' : ''}" data-pu="gran" data-g="${k}">${l}</button>`).join('')}</div></div>
       <p class="small muted" id="pu-csub"></p><svg id="pu-svg" role="img" aria-label="Azioni per periodo e totale cumulato"></svg>
-      <p class="small muted"><span style="color:var(--blue)">■</span> azioni nel periodo · <span style="color:var(--gold)">━</span> totale cumulato</p></div>
+      <p class="small muted"><span style="color:var(--blue)">■</span> punti nel periodo · <span style="color:var(--gold)">━</span> totale cumulato</p></div>
     <div class="card"><h3>Oggi</h3><ol class="pu-list">${list}</ol></div>
-    <div class="card"><h3>Storico: azioni / obiettivo</h3><p class="small muted">${past.length ? `Record ${best.v} il ${best.d.getDate()}.${best.d.getMonth() + 1} · media dei giorni attivi ${Math.round(past.reduce((a, b) => a + b, 0) / past.length)}` : 'Lo storico parte da qui.'}</p><div class="pu-hist">${rows}</div></div>`;
+    <div class="card"><h3>Storico: punti / obiettivo</h3><p class="small muted">${past.length ? `Record ${best.v} il ${best.d.getDate()}.${best.d.getMonth() + 1} · media dei giorni attivi ${Math.round(past.reduce((a, b) => a + b, 0) / past.length)}` : 'Lo storico parte da qui.'}</p><div class="pu-hist">${rows}</div></div>`;
   }
   function periods() {
     const c = cnt(), now = new Date(), M = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'], out = [];
@@ -178,7 +190,7 @@
     g += `<polyline points="${ps.map((p, i) => `${P.l + i * bw + bw / 2},${y2(p.c)}`).join(' ')}"/>`;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = g;
     const NM = {d: 'ultimi 30 giorni', m: 'ultimi 12 mesi', q: 'ultimi 8 trimestri', y: 'ultimi 3 anni'}, cs = document.getElementById('pu-csub');
-    if (cs) cs.textContent = `${NM[gran]} · totale ${run} azioni` + (gran !== 'd' ? ' · Todoist tiene un anno di storico' : '');
+    if (cs) cs.textContent = `${NM[gran]} · totale ${run} punti` + (gran !== 'd' ? ' · Todoist tiene un anno di storico' : '');
   }
 
   /* ---------- clic ---------- */
@@ -193,16 +205,27 @@
       refresh(); render(); return;
     }
     if (k === 'floor' || k === 'quick') {
-      const f = k === 'floor' ? FLOORS[+b.dataset.i] : null, q = k === 'quick' ? QUICK[+b.dataset.i] : null, key = f ? f[0] : q;
+      const f = k === 'floor' ? FLOORS[+b.dataset.i] : null, q = k === 'quick' ? QUICK[+b.dataset.i] : null, key = f ? f[0] : q[2];
       if (f ? floorDone(f) : quickDone(q)) { note.r = 'Già segnato oggi.'; render(); return; }
       busy.add(key); note.r = 'Lo segno…'; render();
-      try { if (f) await closeFloor(f); else await addDone(q, 'deliberata'); note.r = `${f ? f[0] + ' · ' + f[2] : q}: fatto. +1`; } catch (x) { note.r = 'Non sono riuscito a segnarlo in Todoist. Riprova.'; }
+      try { if (f) await closeFloor(f); else await addDone(q[0] + ' ' + q[1], 'deliberata'); note.r = `${f ? f[0] + ' · ' + f[2] : q[1]}: fatto.${f && f[0] === 'C' ? '' : ' +1'}`; } catch (x) { note.r = 'Non sono riuscito a segnarlo in Todoist. Riprova.'; }
       busy.delete(key); refresh(); render(); return;
     }
     if (k === 'steps') {
       if (b.disabled || busy.has('steps')) return; busy.add('steps'); b.disabled = true; note.s = 'Li segno…';
-      try { if (!floorDone(FLOORS[1])) await closeFloor(FLOORS[1]); else await addDone(STEP, 'passi'); note.s = `${(steps() * 5000).toLocaleString('de-CH')} passi. +1`; } catch (x) { note.s = 'Non sono riuscito a segnarli in Todoist. Riprova.'; }
+      try { await addDone(STEP, 'passi'); if (steps() >= 5000 && !floorDone(FLOORS[1])) await closeFloor(FLOORS[1]); note.s = `${steps().toLocaleString('de-CH')} passi. +1`; } catch (x) { note.s = 'Non sono riuscito a segnarli in Todoist. Riprova.'; }
       busy.delete('steps'); refresh(); render(); return;
+    }
+    if (k === 'lap') {
+      if (busy.has('lap')) return; busy.add('lap'); note.r = 'Lo segno…'; render();
+      try { await addDone(LAP, 'corpo'); note.r = `Giro ${laps()} del circuito. +1`; } catch (x) { note.r = 'Non sono riuscito a segnarlo in Todoist. Riprova.'; }
+      busy.delete('lap'); refresh(); render(); return;
+    }
+    if (k === 'call') {
+      if (busy.has('call')) return; const [l, p] = CALLS[+b.dataset.i], inp = document.getElementById('pu-what'), who = (inp?.value || '').trim().slice(0, 60);
+      busy.add('call'); note.c = 'La segno…'; render();
+      try { await addDone(`📞 Chiamata${who ? ' ' + who : ''}: ${l} (+${p})`, 'chiamata'); note.c = `Chiamata${who ? ' a ' + who : ''}: ${l}. +${p}`; const i2 = document.getElementById('pu-what'); if (i2) i2.value = ''; } catch (x) { note.c = 'Non sono riuscito a segnarla in Todoist. Riprova.'; }
+      busy.delete('call'); refresh(); render(); return;
     }
     if (k === 'pill') {
       const p = PILLS[+b.dataset.i]; if (taken(p)) { note.p = `${p}: già segnata oggi.`; render(); return; }
