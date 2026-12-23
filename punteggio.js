@@ -52,12 +52,20 @@
     return out.filter(counts).filter(e => { const c = String(e.extraData?.content || ''); const qk = quickOf(c); if (!c.startsWith(PILL) && !qk) return true; const k = dayKey(new Date(e.eventDate)) + (qk ? qk[2] : c); if (seen.has(k)) return false; seen.add(k); return true; })
       .map(e => ({objectId: e.objectId, eventDate: e.eventDate, extraData: {client: e.extraData?.client, content: String(e.extraData?.content || '').slice(0, 160)}}));
   }
+  // recupero di un giorno passato: un task che comincia con «↩️ GG.MM» conta per quel giorno, non per quello in cui è chiuso
+  function dayOf(e) {
+    const d = new Date(e.eventDate), m = String(e.extraData?.content || '').match(/^↩️\s*(\d{1,2})\.(\d{1,2})/);
+    if (!m) return dayKey(d);
+    let y = d.getFullYear(); if (+m[2] > d.getMonth() + 1) y--;
+    const r = new Date(y, +m[2] - 1, +m[1]); return r <= d ? dayKey(r) : dayKey(d);
+  }
   const q = (from, to) => ({objectType: 'task', eventType: 'completed', initiatorId: ME, dateFrom: from.toISOString(), dateTo: to.toISOString(), limit: 100});
   function cnt() {
     const c = {}, by = {}, T = dayKey(new Date());
-    for (const e of hist) { const k = dayKey(new Date(e.eventDate)); if (k !== T) (by[k] = by[k] || []).push(e); }
+    for (const e of hist) { const k = dayKey(new Date(e.eventDate)); if (k !== T) { const r = dayOf(e); (by[r] = by[r] || []).push(e); } }
+    const tl = []; for (const e of today) { const r = dayOf(e); if (r === T) tl.push(e); else (by[r] = by[r] || []).push(e); }
     for (const k in by) c[k] = dayPts(by[k]);
-    c[T] = dayPts(today); return c;
+    c[T] = dayPts(tl); return c;
   }
   function goalOf(d, c) {
     const w = Math.floor(dIdx(d) / 7); if (w < 0) return null;
@@ -143,7 +151,7 @@
     const dots = [...Array(n)].map(() => '<i class="on"></i>');
     for (let i = n; i < g; i++) dots.push('<i></i>');
     const nw = today.filter(e => e.extraData?.content === WATER).length;
-    const list = [...today].sort((a, b) => b.eventDate.localeCompare(a.eventDate)).map(e => { const d = new Date(e.eventDate); return `<li><time>${pad(d.getHours())}:${pad(d.getMinutes())}</time><span>${esc(String(e.extraData?.content || 'azione').split(' · ').slice(-1)[0].slice(0, 140))}${ptsOf(e) > 1 ? ` <b>+${ptsOf(e)}</b>` : ''}</span></li>`; }).join('') || '<li><time></time><span class="muted">Ancora niente: la prima è la più dura.</span></li>';
+    const list = today.filter(e => dayOf(e) === dayKey(D)).sort((a, b) => b.eventDate.localeCompare(a.eventDate)).map(e => { const d = new Date(e.eventDate); return `<li><time>${pad(d.getHours())}:${pad(d.getMinutes())}</time><span>${esc(String(e.extraData?.content || 'azione').split(' · ').slice(-1)[0].slice(0, 140))}${ptsOf(e) > 1 ? ` <b>+${ptsOf(e)}</b>` : ''}</span></li>`; }).join('') || '<li><time></time><span class="muted">Ancora niente: la prima è la più dura.</span></li>';
     const GG = ['do', 'lu', 'ma', 'me', 'gi', 've', 'sa'], days = [...Array(30)].map((_, i) => midnight(-i)), mx = Math.max(g, ...days.map(d => c[dayKey(d)] || 0));
     const rows = days.map((d, i) => { const v = c[dayKey(d)] || 0, gg = goalOf(d, c), ok = gg != null && v >= gg; return `<div class="${i === 0 ? 'td' : ''}"><span>${GG[d.getDay()]} ${d.getDate()}</span><b style="width:${Math.max(2, v / mx * 100)}%"></b><span>${v}${gg != null ? ` / ${gg} ${ok ? '✓' : i === 0 ? '…' : '✗'}` : ''}</span></div>`; }).join('');
     const past = days.slice(1).map(d => c[dayKey(d)] || 0).filter(v => v > 0);
