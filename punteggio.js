@@ -98,8 +98,10 @@
   }
 
   /* ---------- Todoist ---------- */
+  let lastSt = null;
   function refresh() {
     syncXP(); keep();
+    const st = live && hist.length ? streakOf(cnt()) : null; if (st !== lastSt) { lastSt = st; if (!mOpen && S?.profile && !W && !document.activeElement?.matches('#app input, #app textarea')) { render(); return; } }
     if (S?.ui?.tab === 'punteggio' && !mOpen && !document.activeElement?.matches('#app input, #app textarea')) render();
   }
   async function loadHistory() {
@@ -323,5 +325,5 @@
 .pu-hist div{display:grid;grid-template-columns:44px minmax(0,1fr) 74px;gap:8px;align-items:center;margin:5px 0}.pu-hist b{display:block;height:18px;background:var(--blue);border-radius:4px}.pu-hist .td b{background:var(--gold)}.pu-hist span{color:var(--dim);font-size:.9rem}`;
   document.head.appendChild(css);
 
-  window.PUNTEGGIO = {view, init, cloudInit, cloudSave, syncXP, waiting, gate, tab: ['punteggio', '📈', 'Punti']};
+  window.PUNTEGGIO = {view, init, cloudInit, cloudSave, syncXP, waiting, gate, streak: () => (live && hist.length ? streakOf(cnt()) : null), tab: ['punteggio', '📈', 'Punti']};
 })();

@@ -704,7 +704,19 @@ function save(){
 async function keepData(){ try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch(e) {} }
 
 /* ---------- motore del gioco ---------- */
+// La fiamma segue anche i giorni con l'obiettivo dei punti raggiunto (scheda Punti, Todoist): vale il più lungo dei due conteggi.
+// Solo visualizzazione e traguardi a schermo: la partita salvata non cambia. Per tornare a prima: PU_FLAME = false.
+const PU_FLAME = true;
 function calc(){
+  const c = calcBase();
+  if (!PU_FLAME || !puOk() || typeof PUNTEGGIO.streak !== 'function') return c;
+  const ps = PUNTEGGIO.streak(); if (ps == null) return c;
+  c.puChain = ps;
+  if (ps > c.chain) { c.chain = ps; c.brace = false; c.dead = false; }
+  if (c.chain > c.best) c.best = c.chain;
+  return c;
+}
+function calcBase(){
   const T = today();
   const done = new Map(), buys = new Map(), team = new Set(), moodDays = new Set(), ansDays = new Set(), owned = new Set(), awarded = new Set(), extras = new Map(), reads = new Map(), floors = new Map(), hv = new Map(), hpEv = [];
   const multi = isMulti(), H = multi ? P_().habits : [], xNday = new Map(), hstats = new Map(), pausedNow = new Set(), gDay = new Map();
