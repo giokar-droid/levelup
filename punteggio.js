@@ -205,6 +205,7 @@
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-pu]'); if (!b) return; e.preventDefault();
     const k = b.dataset.pu;
+    if (k === 'nocloud') { gateOk = true; render(); return; }
     if (k === 'gran') { gran = b.dataset.g; keep(); render(); return; }
     if (!mcp) { toast('Todoist si collega solo nella pagina su claude.ai'); return; }
     if (k === 'water') {
@@ -253,38 +254,60 @@
   let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(draw, 150); });
 
   /* ---------- partita nel cloud ---------- */
-  // La partita sta nel browser (localStorage, come sempre) e, nella pagina su claude.ai, anche nel db dell'utente:
-  // così torna su ogni dispositivo dove apri la pagina. Vince la copia salvata per ultima.
-  let doc = null, pending = null, warned = false;
+  // La partita sta nel browser (localStorage) e, nella pagina su claude.ai, anche nel db dell'utente.
+  // Sull'app per iPhone il browser della pagina può ripartire vuoto a ogni apertura: la copia buona è quella online.
+  // Regole (24.12, la partita ripartiva da zero):
+  //  1. finché il db non ha risposto, niente procedura guidata e niente scrittura online (waiting);
+  //  2. se qui non c'è una partita, si prende quella online e si mette in campo SENZA ricaricare la pagina;
+  //  3. una partita più povera (creata dopo, o con meno eventi) non sostituisce mai quella online:
+  //     si carica quella online e si avvisa.
+  let doc = null, pending = null, warned = false, ready = false, waitUntil = Date.now() + 12000, remote = null, noCloud = false, gateOk = false;
   const AT = 'levelup.savedAt';
+  const richer = (a, b) => {   // true se la partita a vale almeno quanto b
+    if (!b?.profile) return true; if (!a?.profile) return false;
+    if (a.profile.created && b.profile.created && a.profile.created > b.profile.created) return false;
+    return (a.ev?.length || 0) >= (b.ev?.length || 0) - 5;
+  };
+  function gate() { return noCloud && !gateOk; }
+  function waiting() { return !ready && !!window.claude?.use && Date.now() < waitUntil; }
   function cloudSave() {
     try { localStorage.setItem(AT, String(Date.now())); } catch (e) {}
-    if (!doc) return; clearTimeout(pending);
+    if (!doc || !ready) return; clearTimeout(pending);
     pending = setTimeout(async () => {
       try {
         const s = localStorage.getItem(KEY) || ''; if (!s) return;
+        let o; try { o = JSON.parse(s); } catch (e) { return; }
+        if (!o?.profile) return;
+        if (remote && !richer(o, remote)) return;   // mai una partita più povera sopra quella online
         if (s.length > 900000) { if (!warned) { warned = true; toast('⚠️ La partita è troppo grande per il salvataggio online. Resta su questo dispositivo.'); } return; }
-        await doc.set({s, at: Date.now(), v: VERSION});
+        await doc.set({s, at: Date.now(), v: VERSION}); remote = o;
       } catch (e) {}
-    }, 4000);
+    }, 2500);
+  }
+  function adopt(r) {
+    const o = cleanState(JSON.parse(r.s));
+    swapState(o); save(); try { localStorage.setItem(AT, String(r.at || Date.now())); } catch (e) {}
+    syncXP(); render(); scrollTo(0, 0);
   }
   async function cloudInit() {
+    const done = () => { ready = true; if (!S?.profile && !mOpen) render(); };
+    setTimeout(() => { if (!ready) done(); }, 12000);
     try {
-      const db = await window.claude?.use?.('db'), user = await window.claude?.use?.('user'); if (!db || !user) return;
-      const id = await user.id(); if (!id) return;
+      const db = await window.claude?.use?.('db'), user = await window.claude?.use?.('user'); if (!db || !user) { noCloud = true; return done(); }
+      const id = await user.id(); if (!id) { noCloud = true; return done(); }
       doc = db.doc(`data/users/${id}/partita`);
       const snap = await doc.get();
-      const localAt = +(localStorage.getItem(AT) || 0), hasLocal = !!S?.profile;
-      if (snap.exists) {
-        const r = snap.data();
-        if (r && typeof r.s === 'string' && (!hasLocal || r.at > localAt + 5000)) {
-          try { JSON.parse(r.s); } catch (e) { return; }
-          if (W || mOpen) return;   // a metà di qualcosa: la copia online aspetta il prossimo avvio
-          localStorage.setItem(KEY, r.s); localStorage.setItem(AT, String(r.at)); location.reload(); return;
-        }
+      let r = snap.exists ? snap.data() : null, ro = null;
+      if (r && typeof r.s === 'string') { try { ro = JSON.parse(r.s); } catch (e) { ro = null; } }
+      remote = ro?.profile ? ro : null;
+      const hasLocal = !!S?.profile, localAt = +(localStorage.getItem(AT) || 0);
+      if (remote && (!hasLocal || !richer(S, remote) || (r.at > localAt + 5000 && !W && !mOpen))) {
+        try { adopt(r); if (hasLocal) toast('☁️ Ho ripreso la tua partita salvata online.'); } catch (e) { try { console.error('partita online', e); } catch (_) {} }
+        ready = true; return;
       }
-      if (hasLocal && (!snap.exists || localAt > (snap.data()?.at || 0) + 5000)) cloudSave();
-    } catch (e) {}
+      ready = true;
+      if (hasLocal) cloudSave(); else done();
+    } catch (e) { noCloud = true; done(); }
   }
 
   const css = document.createElement('style');
@@ -300,5 +323,5 @@
 .pu-hist div{display:grid;grid-template-columns:44px minmax(0,1fr) 74px;gap:8px;align-items:center;margin:5px 0}.pu-hist b{display:block;height:18px;background:var(--blue);border-radius:4px}.pu-hist .td b{background:var(--gold)}.pu-hist span{color:var(--dim);font-size:.9rem}`;
   document.head.appendChild(css);
 
-  window.PUNTEGGIO = {view, init, cloudInit, cloudSave, syncXP, tab: ['punteggio', '📈', 'Punti']};
+  window.PUNTEGGIO = {view, init, cloudInit, cloudSave, syncXP, waiting, gate, tab: ['punteggio', '📈', 'Punti']};
 })();

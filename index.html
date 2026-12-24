@@ -1018,6 +1018,8 @@ function render(){
   const tc = getComputedStyle(document.body).getPropertyValue('--bg').trim();
   $('meta[name=theme-color]').content = tc || '#13112b';
   shownDay = today();
+  if (!S.profile && !W && puOk() && PUNTEGGIO.waiting()) { $('#tabs').hidden = true; app.innerHTML = `<div class="card" style="text-align:center"><h2>☁️ Cerco la tua partita…</h2><p class="small muted">Un attimo: la sto riprendendo dal salvataggio online.</p></div>`; return; }
+  if (!S.profile && !W && puOk() && PUNTEGGIO.gate()) { $('#tabs').hidden = true; app.innerHTML = `<div class="card"><h2>☁️ Non vedo la tua partita</h2><p>Questa apertura di Level Up non riesce a leggere il salvataggio online. Succede quando la pagina non è aperta dal tuo account Claude, per esempio da un'icona sulla schermata Home.</p><p><b>Aprila dall'app Claude</b> (o da Safari dopo l'accesso a claude.ai): lì ritrovi la partita.</p><button class="btn ghost" data-pu="nocloud">Continua qui lo stesso</button></div>`; return; }
   if (!S.profile && !W) {
     if (isIOS() && !isStandalone() && !S.ui.safariOk) { renderGate(); return; }
     startWizard();
