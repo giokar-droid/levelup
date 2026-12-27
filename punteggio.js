@@ -30,6 +30,9 @@
   const PILES = [['ns', '📥', 'Non smistate', 3, 15], ['sf', '🔴', 'SVAG da fare', 2, 10], ['sa', '🗄️', 'SVAG da archiviare', 2, 10], ['pf', '🟠', 'Private da fare', 2, 10], ['pa', '📦', 'Private da archiviare', 2, 10]];
   const ENT_END = new Date(2027, 0, 31, 23, 59), DESK = '🏁 Scrivania libera (+30)';
   // ricerche di un documento preciso (Giorgio 27.12): 15' = 1 punto, trovato +3 (+5 se ha una scadenza entro 7 giorni). Gli stessi 15' contano una volta sola: o ricerca o pila
+  // azioni dentro il riordino (Giorgio 27.12): 1 punto ciascuna, ripetibili, si sommano ai 15'
+  const ENT_ACTS = [['⚡', 'Cosa rapida chiusa sul momento'], ['🤖', 'Documento da analizzare mandato a Claude'], ['🗃️', 'Documento digitalizzato, archiviato e mappato']];
+  const ARCH_URL = 'https://docs.google.com/spreadsheets/d/1OAlYXo2UMkmis5XcP4kvr4Dbv5MFR7qzgaqi_7rdhlM/edit';
   const SEARCHES = [['Modulo 1 della dichiarazione 2025', 5], ['2 moduli del dentista per SWICA', 3]];
   const nrm = t => String(t || '').toLowerCase().replace(/[^a-zà-ù0-9]+/g, ' ').trim();
   const quickOf = c => { const n = nrm(c); return QUICK.find(x => n.startsWith(x[2])); };
@@ -167,6 +170,9 @@
     return `<div class="card"><h3>🧹 Meno entropia · ${z}/5 pile azzerate</h3>${bar}
       <p class="small muted">${deskDone() ? '🏁 Scrivania libera: missione compiuta.' : `Scrivania libera entro il 31.01: +30 · ${left === 1 ? 'manca 1 giorno' : `mancano ${left} giorni`}`}${cm.length ? ` · pile ${cm[cm.length - 1]} cm${cm.length > 1 ? ` (all'inizio ${cm[0]})` : ''}` : ''}</p>
       ${rows}
+      <h3 style="margin-top:14px">✋ Mentre riordini</h3>
+      <div class="pu-pills">${ENT_ACTS.map((x, i) => { const n = today.filter(e => txt(e) === `${x[0]} ${x[1]}`).length; return `<button data-pu="entact" data-i="${i}">${x[0]} ${esc(x[1])} +1${n ? ` · ${n}` : ''}</button>`; }).join('')}</div>
+      <p class="small muted">Ogni volta un punto in più, oltre ai 15'. L'archivio fisico si mappa nel foglio <a href="${ARCH_URL}" target="_blank" rel="noopener">TOOL MASTER ARCHIVIO</a>.</p>
       <h3 style="margin-top:14px">🔎 Ricerche di un documento</h3>
       ${SEARCHES.map((r, i) => { const n = srchSess(r), ok = srchFound(r); return `<div class="pu-pile${ok ? ' ok' : ''}"><span>${ok ? '✅' : '🔎'} <b>${esc(r[0])}</b><small class="muted"> · ${n * 15}'</small></span>${ok ? '<span class="small muted">trovato</span>' : `<span class="pu-pills"><button data-pu="srch" data-i="${i}">⏱️ 15' +1</button><button data-pu="found" data-i="${i}">Trovato +${r[1]}</button></span>`}</div>`; }).join('')}
       <form id="pu-cm" class="pu-cm"><input class="txt" id="pu-cmv" type="number" inputmode="numeric" min="0" max="999" placeholder="Altezza totale delle pile in cm" aria-label="Altezza totale delle pile in cm"${mt ? ' disabled' : ''}><button class="btn" type="submit"${mt ? ' disabled' : ''}>📏 Misura</button></form>
@@ -265,6 +271,11 @@
       busy.add('call'); note.c = 'La segno…'; render();
       try { await addDone(`📞 Chiamata${who ? ' ' + who : ''}: ${l} (+${p})`, 'chiamata'); note.c = `Chiamata${who ? ' a ' + who : ''}: ${l}. +${p}`; const i2 = document.getElementById('pu-what'); if (i2) i2.value = ''; } catch (x) { note.c = 'Non sono riuscito a segnarla in Todoist. Riprova.'; }
       busy.delete('call'); refresh(); render(); return;
+    }
+    if (k === 'entact') {
+      if (busy.has('ent')) return; busy.add('ent'); const x = ENT_ACTS[+b.dataset.i]; note.e = 'La segno…'; render();
+      try { await addDone(`${x[0]} ${x[1]}`, 'deliberata'); note.e = `${x[1]}. +1`; } catch (er) { note.e = 'Non sono riuscito a segnarlo in Todoist. Riprova.'; }
+      busy.delete('ent'); refresh(); render(); return;
     }
     if (k === 'srch' || k === 'found') {
       if (busy.has('ent')) return; busy.add('ent'); note.e = 'La segno…'; render();
