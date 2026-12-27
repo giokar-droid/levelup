@@ -29,6 +29,8 @@
   // [chiave, emoji, nome, punti per 15', bonus pila azzerata]; la prima sessione del giorno chiude anche il pavimento S (che vale 1): niente doppio conteggio
   const PILES = [['ns', '📥', 'Non smistate', 3, 15], ['sf', '🔴', 'SVAG da fare', 2, 10], ['sa', '🗄️', 'SVAG da archiviare', 2, 10], ['pf', '🟠', 'Private da fare', 2, 10], ['pa', '📦', 'Private da archiviare', 2, 10]];
   const ENT_END = new Date(2027, 0, 31, 23, 59), DESK = '🏁 Scrivania libera (+30)';
+  // ricerche di un documento preciso (Giorgio 27.12): 15' = 1 punto, trovato +3 (+5 se ha una scadenza entro 7 giorni). Gli stessi 15' contano una volta sola: o ricerca o pila
+  const SEARCHES = [['Modulo 1 della dichiarazione 2025', 5], ['2 moduli del dentista per SWICA', 3]];
   const nrm = t => String(t || '').toLowerCase().replace(/[^a-zà-ù0-9]+/g, ' ').trim();
   const quickOf = c => { const n = nrm(c); return QUICK.find(x => n.startsWith(x[2])); };
   // punti di un'azione: «(+N)» in fondo al task = N punti, «(-N)» li toglie (storno), altrimenti 1. Passi e pavimento C si contano a parte (stepPts)
@@ -91,6 +93,8 @@
   const pileZero = p => allEv().some(e => txt(e).startsWith(`✅ Pila ${p[2]} azzerata`));
   const deskDone = () => allEv().some(e => txt(e) === DESK);
   const cms = () => allEv().map(e => [e.eventDate, (txt(e).match(/^📏 Pile: (\d+) cm/) || [])[1]]).filter(x => x[1]).sort((a, b) => a[0].localeCompare(b[0])).map(x => +x[1]);
+  const srchSess = r => allEv().filter(e => txt(e).startsWith(`🔎 Ricerca ${r[0]}: 15'`)).length;
+  const srchFound = r => allEv().some(e => txt(e).startsWith(`🔎 Trovato: ${r[0]}`));
   const measuredToday = () => today.some(e => txt(e).startsWith('📏 Pile:'));
 
   /* ---------- XP nella partita ---------- */
@@ -163,9 +167,11 @@
     return `<div class="card"><h3>🧹 Meno entropia · ${z}/5 pile azzerate</h3>${bar}
       <p class="small muted">${deskDone() ? '🏁 Scrivania libera: missione compiuta.' : `Scrivania libera entro il 31.01: +30 · ${left === 1 ? 'manca 1 giorno' : `mancano ${left} giorni`}`}${cm.length ? ` · pile ${cm[cm.length - 1]} cm${cm.length > 1 ? ` (all'inizio ${cm[0]})` : ''}` : ''}</p>
       ${rows}
+      <h3 style="margin-top:14px">🔎 Ricerche di un documento</h3>
+      ${SEARCHES.map((r, i) => { const n = srchSess(r), ok = srchFound(r); return `<div class="pu-pile${ok ? ' ok' : ''}"><span>${ok ? '✅' : '🔎'} <b>${esc(r[0])}</b><small class="muted"> · ${n * 15}'</small></span>${ok ? '<span class="small muted">trovato</span>' : `<span class="pu-pills"><button data-pu="srch" data-i="${i}">⏱️ 15' +1</button><button data-pu="found" data-i="${i}">Trovato +${r[1]}</button></span>`}</div>`; }).join('')}
       <form id="pu-cm" class="pu-cm"><input class="txt" id="pu-cmv" type="number" inputmode="numeric" min="0" max="999" placeholder="Altezza totale delle pile in cm" aria-label="Altezza totale delle pile in cm"${mt ? ' disabled' : ''}><button class="btn" type="submit"${mt ? ' disabled' : ''}>📏 Misura</button></form>
       ${z === 5 && !deskDone() ? '<button class="btn gold" data-pu="desk">🏁 Scrivania libera +30</button>' : ''}
-      <p class="small muted">${esc(note.e || "Timer di 15' su una pila: 2 punti, 3 la non smistata. La prima sessione del giorno chiude anche il pavimento S. Ogni domenica misura le pile: 1 punto per ogni cm in meno.")}</p></div>`;
+      <p class="small muted">${esc(note.e || "Timer di 15' su una pila: 2 punti, 3 la non smistata. La prima sessione del giorno chiude anche il pavimento S. Ogni domenica misura le pile: 1 punto per ogni cm in meno. Ricerca di un documento: 15' = 1 punto, trovato +3 o +5 se scade entro 7 giorni. Gli stessi 15' segnali una volta sola, come pila o come ricerca.")}</p></div>`;
   }
   function view(c0) {
     const c = cnt(), n = c[dayKey(new Date())], D = new Date(), g = goalOf(D, c) || G0, st = streakOf(c), di = dIdx(D), next = 7 - (((di % 7) + 7) % 7);
@@ -259,6 +265,15 @@
       busy.add('call'); note.c = 'La segno…'; render();
       try { await addDone(`📞 Chiamata${who ? ' ' + who : ''}: ${l} (+${p})`, 'chiamata'); note.c = `Chiamata${who ? ' a ' + who : ''}: ${l}. +${p}`; const i2 = document.getElementById('pu-what'); if (i2) i2.value = ''; } catch (x) { note.c = 'Non sono riuscito a segnarla in Todoist. Riprova.'; }
       busy.delete('call'); refresh(); render(); return;
+    }
+    if (k === 'srch' || k === 'found') {
+      if (busy.has('ent')) return; busy.add('ent'); note.e = 'La segno…'; render();
+      const r = SEARCHES[+b.dataset.i];
+      try {
+        if (k === 'found') { if (srchFound(r)) throw new Error('già'); await addDone(`🔎 Trovato: ${r[0]} (+${r[1]})`, 'deliberata'); note.e = `Trovato: ${r[0]}. +${r[1]}`; }
+        else { await addDone(`🔎 Ricerca ${r[0]}: 15' (+1)`, 'deliberata'); note.e = `15' di ricerca: ${r[0]}. +1`; }
+      } catch (x) { note.e = x.message === 'già' ? 'Già trovato.' : 'Non sono riuscito a segnarlo in Todoist. Riprova.'; }
+      busy.delete('ent'); refresh(); render(); return;
     }
     if (k === 'pile' || k === 'pilezero' || k === 'desk') {
       if (busy.has('ent')) return; busy.add('ent'); note.e = 'La segno…'; render();
