@@ -25,6 +25,10 @@
     ['🎒', 'Zaino preparato', 'zaino'], ['🏠', 'A casa alle 19', 'a casa alle 19'], ['📝', 'Debriefing della giornata', 'debriefing della giornata']];
   // chiamate a clienti: 1 punto se non risponde, 2 se risponde, 3 se fissa l'appuntamento (in tutto, non sommati)
   const CALLS = [['non risponde', 1], ['risponde', 2], ['appuntamento fissato', 3]];
+  // missione «Meno entropia» (Giorgio 27.12): 5 pile sulla scrivania da azzerare entro il 31.01.2027
+  // [chiave, emoji, nome, punti per 15', bonus pila azzerata]; la prima sessione del giorno chiude anche il pavimento S (che vale 1): niente doppio conteggio
+  const PILES = [['ns', '📥', 'Non smistate', 3, 15], ['sf', '🔴', 'SVAG da fare', 2, 10], ['sa', '🗄️', 'SVAG da archiviare', 2, 10], ['pf', '🟠', 'Private da fare', 2, 10], ['pa', '📦', 'Private da archiviare', 2, 10]];
+  const ENT_END = new Date(2027, 0, 31, 23, 59), DESK = '🏁 Scrivania libera (+30)';
   const nrm = t => String(t || '').toLowerCase().replace(/[^a-zà-ù0-9]+/g, ' ').trim();
   const quickOf = c => { const n = nrm(c); return QUICK.find(x => n.startsWith(x[2])); };
   // punti di un'azione: «(+N)» in fondo al task = N punti, «(-N)» li toglie (storno), altrimenti 1. Passi e pavimento C si contano a parte (stepPts)
@@ -38,7 +42,7 @@
   const dIdx = d => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - START) / 864e5);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
-  let mcp = null, state = 'wait', live = false, today = [], hist = [], gran = 'd', busy = new Set(), note = {f: '', p: '', w: '', r: '', s: '', c: ''};
+  let mcp = null, state = 'wait', live = false, today = [], hist = [], gran = 'd', busy = new Set(), note = {f: '', p: '', w: '', r: '', s: '', c: '', e: ''};
   try { const c = JSON.parse(localStorage.getItem(CK) || 'null'); if (c) { hist = c.hist || []; gran = c.gran || 'd'; if (c.d === dayKey(new Date())) today = c.today || []; else hist = hist.concat(c.today || []); } } catch (e) {}
   const keep = () => { try { localStorage.setItem(CK, JSON.stringify({d: dayKey(new Date()), today, hist, gran})); } catch (e) {} };
 
@@ -82,6 +86,12 @@
   const floorDone = f => busy.has(f[0]) || today.some(e => e.objectId === f[3] || String(e.extraData?.content || '').startsWith(f[0] + ' — '));
   const quickDone = q => busy.has(q[2]) || today.some(e => quickOf(e.extraData?.content) === q);
   const steps = () => stepsOf(today), laps = () => today.filter(e => e.extraData?.content === LAP).length;
+  const allEv = () => hist.concat(today), txt = e => String(e.extraData?.content || '');
+  const pileSess = p => allEv().filter(e => txt(e).startsWith(`🗂️ Pila ${p[2]}: 15'`)).length;
+  const pileZero = p => allEv().some(e => txt(e).startsWith(`✅ Pila ${p[2]} azzerata`));
+  const deskDone = () => allEv().some(e => txt(e) === DESK);
+  const cms = () => allEv().map(e => [e.eventDate, (txt(e).match(/^📏 Pile: (\d+) cm/) || [])[1]]).filter(x => x[1]).sort((a, b) => a[0].localeCompare(b[0])).map(x => +x[1]);
+  const measuredToday = () => today.some(e => txt(e).startsWith('📏 Pile:'));
 
   /* ---------- XP nella partita ---------- */
   function syncXP() {
@@ -146,6 +156,17 @@
     : n < 3 ? 'Partito. Il motore è acceso, la prossima costa meno.'
     : n < g ? `Ne mancano ${g - n} all'obiettivo. Una alla volta.`
     : n < g * 1.5 ? 'Obiettivo preso. Il resto è bonus.' : 'Giornata da leggenda. Ricordatelo domani mattina.';
+  function entCard() {
+    const z = PILES.filter(pileZero).length, cm = cms(), left = Math.max(0, Math.ceil((ENT_END - new Date()) / 864e5)), mt = measuredToday();
+    const rows = PILES.map((p, i) => { const n = pileSess(p), ok = pileZero(p); return `<div class="pu-pile${ok ? ' ok' : ''}"><span>${ok ? '✅' : p[1]} <b>${esc(p[2])}</b><small class="muted"> · ${n * 15}'</small></span>${ok ? '<span class="small muted">azzerata</span>' : `<span class="pu-pills"><button data-pu="pile" data-i="${i}">⏱️ 15' +${p[3]}</button><button data-pu="pilezero" data-i="${i}">Azzerata +${p[4]}</button></span>`}</div>`; }).join('');
+    const bar = `<div class="pu-bar" role="progressbar" aria-valuemin="0" aria-valuemax="5" aria-valuenow="${z}"><b style="width:${z / 5 * 100}%"></b></div>`;
+    return `<div class="card"><h3>🧹 Meno entropia · ${z}/5 pile azzerate</h3>${bar}
+      <p class="small muted">${deskDone() ? '🏁 Scrivania libera: missione compiuta.' : `Scrivania libera entro il 31.01: +30 · ${left === 1 ? 'manca 1 giorno' : `mancano ${left} giorni`}`}${cm.length ? ` · pile ${cm[cm.length - 1]} cm${cm.length > 1 ? ` (all'inizio ${cm[0]})` : ''}` : ''}</p>
+      ${rows}
+      <form id="pu-cm" class="pu-cm"><input class="txt" id="pu-cmv" type="number" inputmode="numeric" min="0" max="999" placeholder="Altezza totale delle pile in cm" aria-label="Altezza totale delle pile in cm"${mt ? ' disabled' : ''}><button class="btn" type="submit"${mt ? ' disabled' : ''}>📏 Misura</button></form>
+      ${z === 5 && !deskDone() ? '<button class="btn gold" data-pu="desk">🏁 Scrivania libera +30</button>' : ''}
+      <p class="small muted">${esc(note.e || "Timer di 15' su una pila: 2 punti, 3 la non smistata. La prima sessione del giorno chiude anche il pavimento S. Ogni domenica misura le pile: 1 punto per ogni cm in meno.")}</p></div>`;
+  }
   function view(c0) {
     const c = cnt(), n = c[dayKey(new Date())], D = new Date(), g = goalOf(D, c) || G0, st = streakOf(c), di = dIdx(D), next = 7 - (((di % 7) + 7) % 7);
     const yv = c[dayKey(midnight(-1))] || 0;
@@ -168,6 +189,7 @@
       <p class="pu-msg">${esc(MSG(n, g))}</p></div></div>
     <div class="card"><form id="pu-f"><input class="txt" id="pu-what" placeholder="Fatto adesso: es. svuotato lo zaino" autocomplete="off" aria-label="Azione appena fatta"><button class="btn gold" type="submit">+1 fatta</button></form><p class="small muted">${esc(note.f || 'La scrivo in Todoist e la chiudo subito, così conta.')}</p></div>
     <div class="card"><h3>🧱 Pavimenti e routine</h3><div class="pu-pills">${FLOORS.map((f, i) => `<button class="${floorDone(f) ? 'ok' : ''}" data-pu="floor" data-i="${i}" aria-pressed="${floorDone(f)}">${floorDone(f) ? '✓' : f[1]} ${f[0]} · ${esc(f[2])}</button>`).join('')}${QUICK.map((q, i) => `<button class="${quickDone(q) ? 'ok' : ''}" data-pu="quick" data-i="${i}" aria-pressed="${quickDone(q)}">${quickDone(q) ? '✓' : q[0]} ${esc(q[1])}</button>`).join('')}<button data-pu="lap">🔁 Circuito: 1 giro${laps() ? ` · ${laps()}` : ''}</button></div><p class="small muted">${esc(note.r || 'Un tocco quando è fatto: chiude il pavimento in Todoist e vale un punto.')}</p></div>
+    ${entCard()}
     <div class="card"><h3>👟 Passi · ${steps().toLocaleString('de-CH')}</h3><button class="btn" data-pu="steps">+ 2'000 passi</button><p class="small muted">${esc(note.s || "Un punto ogni 2'000 passi. A 5'000 si chiude da solo il pavimento C (senza punti in più).")}</p></div>
     <div class="card"><h3>📞 Chiamata a un cliente</h3><div class="pu-pills">${CALLS.map(([l, p], i) => `<button data-pu="call" data-i="${i}">${esc(l[0].toUpperCase() + l.slice(1))} +${p}</button>`).join('')}</div><p class="small muted">${esc(note.c || 'Scrivi il nome nel campo «Fatto adesso» qui sopra, poi tocca l\'esito. Ogni chiamata conta una volta sola.')}</p></div>
     <div class="card"><h3>💧 Acqua · ${String(nw / 2).replace('.', ',')} L</h3><button class="btn" data-pu="water">+ mezzo litro</button><p class="small muted">${esc(note.w || 'Un punto ogni mezzo litro.')}</p></div>
@@ -238,12 +260,39 @@
       try { await addDone(`📞 Chiamata${who ? ' ' + who : ''}: ${l} (+${p})`, 'chiamata'); note.c = `Chiamata${who ? ' a ' + who : ''}: ${l}. +${p}`; const i2 = document.getElementById('pu-what'); if (i2) i2.value = ''; } catch (x) { note.c = 'Non sono riuscito a segnarla in Todoist. Riprova.'; }
       busy.delete('call'); refresh(); render(); return;
     }
+    if (k === 'pile' || k === 'pilezero' || k === 'desk') {
+      if (busy.has('ent')) return; busy.add('ent'); note.e = 'La segno…'; render();
+      try {
+        if (k === 'desk') { await addDone(DESK, 'deliberata'); note.e = 'Scrivania libera. +30'; }
+        else {
+          const p = PILES[+b.dataset.i];
+          if (k === 'pilezero') { if (pileZero(p)) throw new Error('già'); await addDone(`✅ Pila ${p[2]} azzerata (+${p[4]})`, 'deliberata'); note.e = `${p[2]}: azzerata. +${p[4]}`; }
+          else {
+            const S0 = FLOORS[5], first = !floorDone(S0), n = first ? p[3] - 1 : p[3];
+            if (first) await closeFloor(S0);
+            await addDone(`🗂️ Pila ${p[2]}: 15' (+${n})`, 'deliberata');
+            note.e = `15' su ${p[2]}. +${p[3]}${first ? ' (compreso il pavimento S)' : ''}`;
+          }
+        }
+      } catch (x) { note.e = x.message === 'già' ? 'Già azzerata.' : 'Non sono riuscito a segnarlo in Todoist. Riprova.'; }
+      busy.delete('ent'); refresh(); render(); return;
+    }
     if (k === 'pill') {
       const p = PILLS[+b.dataset.i]; if (taken(p)) { note.p = `${p}: già segnata oggi.`; render(); return; }
       busy.add(p); note.p = 'La segno…'; render();
       try { await addDone(PILL + p, 'farmaci'); note.p = `${p} presa. +1`; } catch (x) { note.p = 'Non sono riuscito a segnarla in Todoist. Riprova.'; }
       busy.delete(p); refresh(); render();
     }
+  });
+  document.addEventListener('submit', async e => {
+    if (e.target.id !== 'pu-cm') return; e.preventDefault();
+    const v = parseInt(document.getElementById('pu-cmv')?.value, 10); if (!(v >= 0 && v < 1000)) return;
+    if (!mcp) { toast('Todoist si collega solo nella pagina su claude.ai'); return; }
+    if (measuredToday()) { note.e = 'Oggi hai già misurato.'; render(); return; }
+    const cm = cms(), prev = cm.length ? cm[cm.length - 1] : null, pts = prev == null ? 0 : Math.min(99, Math.max(0, prev - v));
+    note.e = 'La segno…'; render();
+    try { await addDone(`📏 Pile: ${v} cm (+${pts})`, 'deliberata'); note.e = prev == null ? `Prima misura: ${v} cm. Da qui contano i cm in meno.` : `${v} cm, ${prev - v >= 0 ? prev - v + ' in meno' : v - prev + ' in più'}. +${pts}`; } catch (x) { note.e = 'Non sono riuscito a segnarla in Todoist. Riprova.'; }
+    refresh(); render();
   });
   document.addEventListener('submit', async e => {
     if (e.target.id !== 'pu-f') return; e.preventDefault();
@@ -322,7 +371,10 @@
 .pu-ch{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.pu-ch h3{margin:0}.pu-seg{display:flex;gap:6px;flex-wrap:wrap}
 #pu-svg{width:100%;height:220px;display:block;color:var(--text)}#pu-svg rect{fill:var(--blue)}#pu-svg polyline{fill:none;stroke:var(--gold);stroke-width:3}#pu-svg text{fill:var(--dim);font-size:12px}#pu-svg text.cu{fill:var(--gold)}
 .pu-list{list-style:none;margin:0;padding:0}.pu-list li{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}.pu-list time{color:var(--blue);font-variant-numeric:tabular-nums}
-.pu-hist div{display:grid;grid-template-columns:44px minmax(0,1fr) 74px;gap:8px;align-items:center;margin:5px 0}.pu-hist b{display:block;height:18px;background:var(--blue);border-radius:4px}.pu-hist .td b{background:var(--gold)}.pu-hist span{color:var(--dim);font-size:.9rem}`;
+.pu-hist div{display:grid;grid-template-columns:44px minmax(0,1fr) 74px;gap:8px;align-items:center;margin:5px 0}.pu-hist b{display:block;height:18px;background:var(--blue);border-radius:4px}.pu-hist .td b{background:var(--gold)}.pu-hist span{color:var(--dim);font-size:.9rem}
+.pu-bar{height:14px;border-radius:7px;background:var(--card2);border:2px solid var(--line);overflow:hidden;margin:6px 0}.pu-bar b{display:block;height:100%;background:var(--gold)}
+.pu-pile{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.pu-pile.ok{opacity:.7}.pu-pile .pu-pills button{min-height:40px}
+.pu-cm{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.pu-cm input{flex:1 1 160px;font-size:16px;min-height:44px}.pu-cm .btn{width:auto;margin-top:0}`;
   document.head.appendChild(css);
 
   window.PUNTEGGIO = {view, init, cloudInit, cloudSave, syncXP, waiting, gate, streak: () => (live && hist.length ? streakOf(cnt()) : null), tab: ['punteggio', '📈', 'Punti']};
