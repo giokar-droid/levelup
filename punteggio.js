@@ -21,7 +21,7 @@
     ['A', '🎙️', 'Amedeo', '6j3JW563Fpx8WCcP'], ['T', '📊', 'Trading', '6j3JW55Qvg66wfpP'], ['S', '🗂️', 'Scrivania', '6j9wqx7W6vp6vWPw']];
   // azioni di ogni giorno con un tocco (una volta al giorno)
   // [emoji, testo del task, chiave]: vale fatto anche un task scritto a mano che comincia con la chiave
-  const QUICK = [['🚿', 'Doccia, barba e vestito', 'doccia'], ['⚖️', 'Pesata del mattino', 'pesata'], ['🧘', 'Zen12', 'zen12'], ['📔', 'Diario', 'diario'],
+  const QUICK = [['🚿', 'Doccia e vestito', 'doccia'], ['🪒', 'Barba', 'barba'], ['⚖️', 'Pesata del mattino', 'pesata'], ['🧘', 'Zen12', 'zen12'], ['📔', 'Diario', 'diario'],
     ['🎒', 'Zaino preparato', 'zaino'], ['🏠', 'A casa alle 19', 'a casa alle 19'], ['📝', 'Debriefing della giornata', 'debriefing della giornata']];
   // chiamate a clienti: 1 punto se non risponde, 2 se risponde, 3 se fissa l'appuntamento (in tutto, non sommati)
   const CALLS = [['non risponde', 1], ['risponde', 2], ['appuntamento fissato', 3]];
