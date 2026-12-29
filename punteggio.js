@@ -18,7 +18,7 @@
   const PILL = '💊 ', WATER = '💧 Acqua 0,5 L', STEP = "🚶 2'000 passi", STEP_OLD = "🚶 5'000 passi", LAP = '🔁 Circuito: 1 giro', CK = 'levelup.punteggio';
   // i pavimenti sono task ricorrenti in ✅ DA FARE: il bottone chiude quello vero (niente doppioni); uno per giorno
   const FLOORS = [['P', '💪', 'Push-up', '6j3JW54Cxw9Jc23w'], ['C', '👟', "5'000 passi", '6j3JW56mwFQ5cW7P'], ['W', '🌳', 'Camminata', '6j9wqx8c6vFfgM6P'],
-    ['A', '🎙️', 'Amedeo', '6j3JW563Fpx8WCcP'], ['T', '📊', 'Trading', '6j3JW55Qvg66wfpP'], ['S', '🗂️', 'Scrivania', '6j9wqx7W6vp6vWPw']];
+    ['A', '🎙️', 'Amedeo', '6j3JW563Fpx8WCcP'], ['T', '📊', 'Another System', '6j3JW55Qvg66wfpP'], ['S', '🗂️', 'Scrivania', '6j9wqx7W6vp6vWPw']];
   // azioni di ogni giorno con un tocco (una volta al giorno)
   // [emoji, testo del task, chiave]: vale fatto anche un task scritto a mano che comincia con la chiave
   const QUICK = [['🚿', 'Doccia e vestito', 'doccia'], ['🪒', 'Barba', 'barba'], ['⚖️', 'Pesata del mattino', 'pesata'], ['🧘', 'Zen12', 'zen12'], ['📔', 'Diario', 'diario'],
